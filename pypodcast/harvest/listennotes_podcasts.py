@@ -27,6 +27,7 @@ Run it::
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import time
@@ -35,6 +36,8 @@ from typing import Any, Dict, List, Optional
 from harvestkit.engine import PaginatedJSONSource, register, run_cli
 
 BASE = "https://www.listennotes.com"
+# the listing has about 45 pages; a longer one does not end
+_MAX_LISTING_PAGES = 200
 
 _HEADERS = {
     "User-Agent": "Mozilla/5.0 (X11; Linux x86_64; rv:120.0) Gecko/20100101 Firefox/120.0",
@@ -282,6 +285,13 @@ class ListenNotesPodcastsSource(PaginatedJSONSource):
                                if self.do_search else None)
                 return [], next_cursor
 
+            digest = hashlib.sha1("\n".join(sorted(pod_urls)).encode()).hexdigest()
+            pages = cursor.get("pages", [])
+            if digest in pages:
+                raise RuntimeError(f"the listing gave an earlier page again: {url}")
+            if listing_page > _MAX_LISTING_PAGES:
+                raise RuntimeError(f"the listing has more than {_MAX_LISTING_PAGES} pages")
+
             rows = self._process_urls(pod_urls)
 
             if len(pod_urls) < 10:
@@ -290,7 +300,7 @@ class ListenNotesPodcastsSource(PaginatedJSONSource):
                                if self.do_search else None)
             else:
                 next_cursor = {"stage": "listing", "listing_page": listing_page + 1,
-                               "search_idx": 0, "search_page": 1}
+                               "search_idx": 0, "search_page": 1, "pages": [*pages, digest]}
             return rows, next_cursor
 
         if stage == "search" and self.do_search:

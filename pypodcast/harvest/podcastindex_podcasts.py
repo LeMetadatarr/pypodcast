@@ -28,6 +28,8 @@ Run it::
 from __future__ import annotations
 
 import json
+import logging
+import os
 import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -265,6 +267,9 @@ def _union(old: List[str], new: List[str]) -> List[str]:
     return list(dict.fromkeys([*old, *new]))
 
 
+LOG = logging.getLogger(__name__)
+
+
 @register
 class PodcastIndexPodcastsSource(PaginatedJSONSource):
     name = "podcastindex_podcasts"
@@ -418,14 +423,25 @@ class PodcastIndexPodcastsSource(PaginatedJSONSource):
                 repeats.append({k: row[k] for k in ("itunes_id", "country_charts", "genres")})
             first.add(row["itunes_id"])
         if repeats:
+            self._drop_torn_line()
             with open(self._repeats_path(), "a", encoding="utf-8") as fh:
                 fh.writelines(json.dumps(r, ensure_ascii=False) + "\n" for r in repeats)
+
+    def _drop_torn_line(self) -> None:
+        """Remove the half line that a killed run left. The checkpoint did not
+        move past its part, so the part is fetched again."""
+        repeats = self._repeats_path()
+        data = repeats.read_bytes() if repeats.exists() else b""
+        if data and not data.endswith(b"\n"):
+            LOG.warning("dropping the half-written last line of %s", repeats)
+            os.truncate(repeats, data.rfind(b"\n") + 1)
 
     def _merge_repeats(self) -> None:
         """Add the saved countries and genres to the rows of the dataset."""
         repeats = self._repeats_path()
         if not repeats.exists():
             return
+        self._drop_torn_line()
         more: Dict[str, List[Dict[str, Any]]] = {}
         for line in repeats.read_text(encoding="utf-8").splitlines():
             row = json.loads(line)

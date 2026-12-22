@@ -6,6 +6,7 @@ import time
 import pytest
 import requests
 
+from pypodcast.harvest import listennotes_podcasts
 from pypodcast.harvest.listennotes_podcasts import ListenNotesPodcastsSource
 from pypodcast.harvest.podcastindex_podcasts import ITUNES_GENRES, PodcastIndexPodcastsSource
 
@@ -144,3 +145,47 @@ def test_a_checkpoint_of_the_old_genre_table_starts_its_stage_again():
     src._output_dir = None
     _, cursor = src.fetch({"stage": "charts", "cidx": 7, "gidx": 40})
     assert (cursor["cidx"], cursor["gidx"]) == (0, 1)
+
+
+@pytest.mark.parametrize("step, message", [(0, "earlier page again"), (10, "more than 5 pages")],
+                         ids=["repeats", "never ends"])
+def test_a_listing_that_does_not_end_raises(tmp_path, monkeypatch, step, message):
+    monkeypatch.setattr(listennotes_podcasts, "_MAX_LISTING_PAGES", 5, raising=False)
+
+    def site(url):
+        if "/podcasts/show-" in url:
+            return listen_site(url)
+        page = int(url.split("page=")[1]) if "page=" in url else 1
+        return links(*range(page * step, page * step + 10)) if page <= 8 else ("", 404)
+
+    with pytest.raises(RuntimeError, match=message):
+        source(ListenNotesPodcastsSource, site, do_search=False).run(tmp_path)
+
+
+def feed(url):
+    return chart(2) if "/us/" in url or "/gb/" in url else requests.ConnectionError("stop")
+
+
+def test_a_half_written_last_repeat_is_dropped(tmp_path, caplog):
+    (tmp_path / "podcastindex_podcasts_repeats.jsonl").write_text('{"itunes_id": "2", "country_')
+    with pytest.raises(requests.ConnectionError):
+        source(PodcastIndexPodcastsSource, feed, sources=["charts"]).run(tmp_path)
+    [row] = rows(tmp_path, "podcastindex_podcasts")
+    assert row["country_charts"] == ["us", "gb"]
+    assert "half-written" in caplog.text
+    assert not (tmp_path / "podcastindex_podcasts_repeats.jsonl").exists()
+
+
+def test_a_bad_line_elsewhere_raises(tmp_path):
+    (tmp_path / "podcastindex_podcasts_repeats.jsonl").write_text(
+        'broken\n{"itunes_id": "2", "country_charts": [], "genres": []}\n')
+    with pytest.raises(json.JSONDecodeError):
+        source(PodcastIndexPodcastsSource, feed, sources=["charts"]).run(tmp_path)
+
+
+def test_a_half_written_row_of_the_dataset_does_not_stop_the_merge(tmp_path):
+    (tmp_path / "podcastindex_podcasts.jsonl").write_text('{"itunes_id": "9", "tit')
+    with pytest.raises(requests.ConnectionError):
+        source(PodcastIndexPodcastsSource, feed, sources=["charts"]).run(tmp_path)
+    [row] = rows(tmp_path, "podcastindex_podcasts")  # the engine cuts the half row
+    assert row["country_charts"] == ["us", "gb"]

@@ -1,0 +1,146 @@
+"""A failed site raises and resumes; no row or chart is lost."""
+import json
+import pathlib
+import time
+
+import pytest
+import requests
+
+from pypodcast.harvest.listennotes_podcasts import ListenNotesPodcastsSource
+from pypodcast.harvest.podcastindex_podcasts import ITUNES_GENRES, PodcastIndexPodcastsSource
+
+APPLE = json.loads((pathlib.Path(__file__).parent / "fixtures" / "apple_genres.json").read_text())
+
+
+@pytest.fixture(autouse=True)
+def no_wait(monkeypatch):
+    monkeypatch.setattr(time, "sleep", lambda seconds: None)
+
+
+def reply(body, status=200):
+    resp = requests.Response()
+    resp.status_code, resp.encoding = status, "utf-8"
+    resp._content = body.encode() if isinstance(body, str) else json.dumps(body).encode()
+    return resp
+
+
+class Site:
+    def __init__(self, answer):
+        self.answer, self.asked = answer, []
+
+    def get(self, url, params=None, timeout=None):
+        assert timeout
+        self.asked.append(url)
+        result = self.answer(url)
+        if isinstance(result, Exception):
+            raise result
+        return reply(*result) if isinstance(result, tuple) else reply(result)
+
+
+def source(cls, answer, **options):
+    src = cls(delay=0)
+    src._session = Site(answer)
+    for name, value in options.items():
+        setattr(src, name, value)
+    return src
+
+
+def rows(folder, name):
+    path = folder / f"{name}.jsonl"
+    return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
+
+
+def jsonld(data):
+    return f'<script type="application/ld+json">{json.dumps(data)}</script>'
+
+
+def links(*ids):
+    return jsonld({"@type": "ItemList", "itemListElement": [
+        {"url": f"https://www.listennotes.com/podcasts/show-{i:012d}/"} for i in ids]})
+
+
+def listen_site(url):
+    if "/podcasts/show-" in url:
+        return jsonld({"@type": "PodcastSeries", "name": url})
+    page = int(url.split("page=")[1]) if "page=" in url else 1
+    return links(*range(page * 10, page * 10 + (10 if page < 3 else 9))) if page <= 3 else ("", 404)
+
+
+def test_every_page_of_the_listing_is_written(tmp_path):
+    source(ListenNotesPodcastsSource, listen_site, do_search=False).run(tmp_path)
+    assert len(rows(tmp_path, "listennotes_podcasts")) == 29
+
+
+FAILURES = {"network": requests.ConnectionError("down"), "403": ("", 403), "500": ("", 500),
+            "challenge": "<html>Just a moment...</html>"}
+
+
+@pytest.mark.parametrize("failure", FAILURES.values(), ids=FAILURES)
+@pytest.mark.parametrize("cls", [ListenNotesPodcastsSource, PodcastIndexPodcastsSource])
+def test_a_failed_site_is_not_a_complete_harvest(tmp_path, cls, failure):
+    for _ in range(2):
+        src = source(cls, lambda url: failure)
+        with pytest.raises((RuntimeError, requests.RequestException, ValueError)):
+            src.run(tmp_path)
+        assert src._session.asked
+
+
+def test_a_failed_show_page_is_asked_again(tmp_path):
+    broken = [True]
+
+    def site(url):
+        if url.endswith("show-000000000021/") and broken:
+            return ("", 500)
+        return listen_site(url)
+
+    with pytest.raises(requests.HTTPError):
+        source(ListenNotesPodcastsSource, site, do_search=False).run(tmp_path)
+    assert len(rows(tmp_path, "listennotes_podcasts")) == 10
+    broken.clear()
+    source(ListenNotesPodcastsSource, site, do_search=False).run(tmp_path)
+    assert len(rows(tmp_path, "listennotes_podcasts")) == 29
+
+
+@pytest.mark.parametrize("stage", ["search", "browse"])
+def test_a_reply_of_another_shape_raises(tmp_path, stage):
+    with pytest.raises(RuntimeError):
+        source(PodcastIndexPodcastsSource, lambda url: {"error": "x"}, sources=[stage]).run(tmp_path)
+
+
+def test_an_unknown_source_name_is_refused():
+    args = type("Args", (), {"sources": "chart"})
+    with pytest.raises(ValueError):
+        PodcastIndexPodcastsSource().configure(args)
+
+
+def chart(*ids):
+    entries = [{"id": {"attributes": {"im:id": str(i)}}} for i in ids]
+    return {"feed": {"entry": entries[0] if len(entries) == 1 else entries}}
+
+
+def test_a_feed_of_one_entry_gives_one_row(tmp_path):
+    source(PodcastIndexPodcastsSource, lambda url: chart(2), sources=["charts"]).run(tmp_path, limit=1)
+    assert [r["itunes_id"] for r in rows(tmp_path, "podcastindex_podcasts")] == ["2"]
+
+
+def test_a_show_lists_all_its_countries_and_genres(tmp_path):
+    def site(url):
+        return chart(2) if "/us/" in url or "/gb/" in url else requests.ConnectionError("stop")
+
+    with pytest.raises(requests.ConnectionError):
+        source(PodcastIndexPodcastsSource, site, sources=["charts"]).run(tmp_path)
+    [row] = rows(tmp_path, "podcastindex_podcasts")
+    assert row["country_charts"] == ["us", "gb"]
+    assert row["genres"] == ["All", *[name for _, name in ITUNES_GENRES]]
+
+
+def test_the_genre_table_is_the_one_of_apple():
+    assert len(ITUNES_GENRES) == len(dict(ITUNES_GENRES)) == 111
+    assert {str(i): name for i, name in ITUNES_GENRES} == APPLE
+
+
+def test_a_checkpoint_of_the_old_genre_table_starts_its_stage_again():
+    src = source(PodcastIndexPodcastsSource, lambda url: chart(2), sources=["charts"])
+    src._output_dir = None
+    _, cursor = src.fetch({"stage": "charts", "cidx": 7, "gidx": 40})
+    assert (cursor["cidx"], cursor["gidx"]) == (0, 1)

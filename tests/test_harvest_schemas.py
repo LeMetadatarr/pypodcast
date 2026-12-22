@@ -145,7 +145,7 @@ def test_listennotes_fetch_listing_stage_advances_and_stops_short():
 
     src._get = lambda url: FakeResp()
     src._process_urls = lambda urls: []
-    rows, cursor = src.fetch({"stage": "listing", "listing_page": 1, "search_idx": 0, "search_page": 1})
+    rows, cursor = src.fetch({"stage": "listing", "listing_page": 2, "search_idx": 0, "search_page": 1})
     assert rows == []
     assert cursor["stage"] == "search"
 

@@ -21,7 +21,7 @@ source .venv/bin/activate
 uv pip install --prerelease=allow .
 ```
 
-The extra `hf` installs the Hugging Face publisher. The extra `stealth` installs `unblock_requests`, which the harvest then uses: `uv pip install --prerelease=allow ".[hf,stealth]"`.
+The extra `hf` installs the Hugging Face publisher. The extra `stealth` installs `unblock_requests`, which the ListenNotes harvest then uses: `uv pip install --prerelease=allow ".[hf,stealth]"`.
 
 ## Example
 

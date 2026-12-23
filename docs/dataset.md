@@ -29,10 +29,10 @@ Each source writes one JSON object on each line, in `{source}.jsonl`. A field th
 | :--- | :--- | :--- |
 | `itunes_id` | string | iTunes id |
 | `title`, `author`, `image`, `url` | string or null | Show and its address. Rows of `browse` have no `url` |
-| `genres` | list of strings | Genre names |
+| `genres` | list of strings | Genre names, and `All` for a show of the chart of all genres |
 | `country_charts` | list of strings | Countries whose lists hold the show |
 | `source` | string | `itunes_rss`, `itunes_search` or `apple_browse` |
-| `episode_count`, `explicit`, `feed_url` | | Only for `itunes_search` rows |
+| `episode_count`, `explicit`, `feed_url` | integer, boolean, string, or null | Only for `itunes_search` rows |
 | `description`, `language` | null | No list gives them |
 | `entity_type` | string | `podcast` |
 

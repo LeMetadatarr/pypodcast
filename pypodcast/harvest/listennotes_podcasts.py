@@ -31,6 +31,7 @@ import hashlib
 import json
 import re
 import time
+from email.utils import parsedate_to_datetime
 from typing import Any, Dict, List, Optional
 
 from harvestkit.engine import PaginatedJSONSource, register, run_cli
@@ -75,6 +76,18 @@ _SEARCH_SEEDS = [
     "running", "yoga", "nutrition",
     "astrology", "tarot", "paranormal",
 ]
+
+
+def _retry_after(value: Optional[str]) -> float:
+    """The wait of a ``Retry-After`` header, given in seconds or as a date;
+    60 seconds without a readable one."""
+    value = (value or "").strip()
+    if value.isdecimal():
+        return int(value)
+    try:
+        return max(parsedate_to_datetime(value).timestamp() - time.time(), 0)
+    except (TypeError, ValueError, OverflowError):
+        return 60
 
 
 def _extract_jsonld(html: str) -> List[Dict]:
@@ -232,7 +245,7 @@ class ListenNotesPodcastsSource(PaginatedJSONSource):
         self.throttle.wait()
         resp = self.session().get(url, timeout=self.timeout)
         if resp.status_code == 429:
-            time.sleep(int(resp.headers.get("Retry-After", 60)))
+            time.sleep(_retry_after(resp.headers.get("Retry-After")))
             resp = self.session().get(url, timeout=self.timeout)
         if resp.status_code in (400, 404, 410):
             return None

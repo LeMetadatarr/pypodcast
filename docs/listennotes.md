@@ -14,7 +14,7 @@ pypodcast-harvest listennotes_podcasts --output datasets --no-search
 
 The source reads the list of `/best-podcasts/` page by page. Then it searches a fixed list of keywords, at most 19 result pages for each one. It requests the page of each show that it does not have. `--no-search` leaves the keywords out.
 
-A request follows the last one after 2.5 seconds. The harvestkit options such as `--delay`, `--limit` and `--refresh` work, see the [harvestkit documentation](https://github.com/LeMetadatarr/harvestkit/tree/dev/docs).
+A request follows the last one after 2.5 seconds. Without `--output`, the files go to `~/.cache/metadatarr/scrapers`. The harvestkit options such as `--delay`, `--limit` and `--refresh` work, see the [harvestkit documentation](https://github.com/LeMetadatarr/harvestkit/tree/dev/docs).
 
 ## Errors
 

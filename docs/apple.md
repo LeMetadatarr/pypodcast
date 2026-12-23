@@ -19,7 +19,7 @@ pypodcast-harvest podcastindex_podcasts --output datasets --sources charts,searc
 | `search` | The iTunes search, for each genre and nine terms |
 | `browse` | Top lists of each genre in 30 countries |
 
-`--sources` selects parts. Another name stops the run. A request follows the last one after 0.5 seconds.
+`--sources` selects parts. Another name stops the run. A request follows the last one after 0.5 seconds. Without `--output`, the files go to `~/.cache/metadatarr/scrapers`.
 
 A show that more than one list holds has one row. The countries and genres of the other lists are kept in `podcastindex_podcasts_repeats.jsonl` and added to the row when the run ends, also after an error.
 

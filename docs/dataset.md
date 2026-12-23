@@ -40,7 +40,7 @@ The fields of a row come from the first list that had the show. Later lists add 
 
 ## Publish
 
-`python -m harvestkit.publish --name listennotes_podcasts --license ID` publishes a file. It needs the extra `hf`, and you choose the licence.
+`python -m harvestkit.publish --name listennotes_podcasts --output datasets --license ID` publishes a file. It needs the extra `hf`, and you choose the licence.
 
 ---
 [← Prev](apple.md) · [Home](index.md)

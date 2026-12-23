@@ -29,5 +29,7 @@ A request is tried three times, with waits of 10 and 30 seconds. For a chart, an
 
 A complete harvest fetches nothing more. Use `--refresh` to collect all again: the old rows stay until the new harvest is complete.
 
+`--refresh` collects all again and replaces the dataset. When rows of the old file are not in the new one, the old file stays as `podcastindex_podcasts.jsonl.kept-1`, or the next free number, with a warning. A show can be missing because the lists of Apple change.
+
 ---
 [← Prev](listennotes.md) · [Home](index.md) · [Next →](dataset.md)

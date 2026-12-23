@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.1.4a1](https://github.com/LeMetadatarr/pypodcast/tree/0.1.4a1) (2026-12-23)
+
+[Full Changelog](https://github.com/LeMetadatarr/pypodcast/compare/0.1.3a1...0.1.4a1)
+
+**Merged pull requests:**
+
+- fix: split the saved repeat lines at newlines only [\#11](https://github.com/LeMetadatarr/pypodcast/pull/11) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
 ## [0.1.3a1](https://github.com/LeMetadatarr/pypodcast/tree/0.1.3a1) (2026-12-23)
 
 [Full Changelog](https://github.com/LeMetadatarr/pypodcast/compare/0.1.2a1...0.1.3a1)

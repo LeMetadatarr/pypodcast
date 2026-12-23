@@ -204,3 +204,19 @@ def test_a_line_separator_inside_a_text_is_kept(tmp_path, separator):
     merged = json.loads((tmp_path / "podcastindex_podcasts.jsonl").read_text(encoding="utf-8"))
     assert merged["genres"] == [f"a{separator}b"]
     assert merged["country_charts"] == ["us", "gb"]
+
+
+@pytest.mark.parametrize("header, seconds", [
+    ("7", 7), (None, 60), ("soon", 60), ("Wed, 21 Oct 2015 07:28:00 GMT", 0),
+    ("Thu, 01 Jan 1970 00:10:00 GMT", 100),
+])
+def test_a_429_waits_for_seconds_or_a_date(header, seconds, monkeypatch):
+    waits, replies = [], [reply("", 429), reply("<html></html>")]
+    if header is not None:
+        replies[0].headers["Retry-After"] = header
+    monkeypatch.setattr(time, "time", lambda: 500.0)
+    monkeypatch.setattr(time, "sleep", waits.append)
+    source = ListenNotesPodcastsSource(delay=0)
+    source._session = type("S", (), {"get": lambda self, url, timeout=None: replies.pop(0)})()
+    assert source._get("https://www.listennotes.com/x").status_code == 200
+    assert seconds in waits

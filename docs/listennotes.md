@@ -16,6 +16,8 @@ The source reads the list of `/best-podcasts/` page by page. Then it searches a 
 
 A request follows the last one after 2.5 seconds. Without `--output`, the files go to `~/.cache/metadatarr/scrapers`. The harvestkit options such as `--delay`, `--limit` and `--refresh` work, see the [harvestkit documentation](https://github.com/LeMetadatarr/harvestkit/tree/dev/docs).
 
+`--refresh` collects all again and replaces the dataset. When rows of the old file are not in the new one, the old file stays as `listennotes_podcasts.jsonl.kept-1`, or the next free number, with a warning. A show can be missing because ListenNotes gave a short or general page.
+
 ## Errors
 
 | Answer | Effect |

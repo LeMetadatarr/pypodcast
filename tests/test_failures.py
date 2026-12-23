@@ -207,7 +207,7 @@ def test_a_line_separator_inside_a_text_is_kept(tmp_path, separator):
 
 
 @pytest.mark.parametrize("header, seconds", [
-    ("7", 7), (None, 60), ("soon", 60), ("Wed, 21 Oct 2015 07:28:00 GMT", 0),
+    ("7", 7), (None, 60), ("soon", 60), ("Thu, 01 Jan 1970 00:00:01 GMT", 0),
     ("Thu, 01 Jan 1970 00:10:00 GMT", 100),
 ])
 def test_a_429_waits_for_seconds_or_a_date(header, seconds, monkeypatch):

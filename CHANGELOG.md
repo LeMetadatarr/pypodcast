@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.1.6a1](https://github.com/LeMetadatarr/pypodcast/tree/0.1.6a1) (2026-12-23)
+
+[Full Changelog](https://github.com/LeMetadatarr/pypodcast/compare/0.1.5a1...0.1.6a1)
+
+**Merged pull requests:**
+
+- fix: require the harvestkit that keeps the old file [\#15](https://github.com/LeMetadatarr/pypodcast/pull/15) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
 ## [0.1.5a1](https://github.com/LeMetadatarr/pypodcast/tree/0.1.5a1) (2026-12-23)
 
 [Full Changelog](https://github.com/LeMetadatarr/pypodcast/compare/0.1.4a2...0.1.5a1)

@@ -27,6 +27,7 @@ Run it::
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import time
@@ -35,6 +36,8 @@ from typing import Any, Dict, List, Optional
 from harvestkit.engine import PaginatedJSONSource, register, run_cli
 
 BASE = "https://www.listennotes.com"
+# the listing has about 45 pages; a longer one does not end
+_MAX_LISTING_PAGES = 200
 
 _HEADERS = {
     "User-Agent": "Mozilla/5.0 (X11; Linux x86_64; rv:120.0) Gecko/20100101 Firefox/120.0",
@@ -198,6 +201,7 @@ class ListenNotesPodcastsSource(PaginatedJSONSource):
     def __init__(self, *, delay: Optional[float] = None) -> None:
         super().__init__(delay=delay)
         self.do_search = True
+        self._seen: set = set()
 
     @classmethod
     def add_cli_arguments(cls, parser) -> None:
@@ -223,35 +227,46 @@ class ListenNotesPodcastsSource(PaginatedJSONSource):
         return {"stage": "listing", "listing_page": 1, "search_idx": 0, "search_page": 1}
 
     def _get(self, url: str):
+        """The response, or None when the site has no such page (400, 404, 410).
+        Another failure raises."""
         self.throttle.wait()
-        try:
-            resp = self.session().get(url, timeout=self.timeout)
-        except Exception:
-            return None
+        resp = self.session().get(url, timeout=self.timeout)
         if resp.status_code == 429:
-            retry = int(resp.headers.get("Retry-After", 60))
-            time.sleep(retry)
-            return None
-        if resp.status_code in (403, 404, 410, 400):
+            time.sleep(int(resp.headers.get("Retry-After", 60)))
+            resp = self.session().get(url, timeout=self.timeout)
+        if resp.status_code in (400, 404, 410):
             return None
         resp.raise_for_status()
         return resp
 
+    def _page_urls(self, url: str, *, first: bool, listing: bool) -> List[str]:
+        """The podcast links of a listing or search page, empty after the last one."""
+        resp = self._get(url)
+        if resp is None:
+            if first:
+                raise RuntimeError(f"no page at {url}")
+            return []
+        urls = _urls_from_listing(resp.text)
+        if not urls and ((listing and first) or not _extract_jsonld(resp.text)):
+            raise RuntimeError(f"not a ListenNotes page of podcasts: {url}")
+        return urls
+
     def _process_urls(self, urls: List[str]) -> List[Dict[str, Any]]:
         """Fetch detail pages for URLs not already harvested; return new rows."""
-        already = getattr(self, "_seen", set()) or set()
+        done: set = set()
         rows: List[Dict[str, Any]] = []
         for url in urls:
             ln_id = _ln_id_from_url(url)
-            if not ln_id or ln_id in already:
+            if not ln_id or ln_id in self._seen or ln_id in done:
                 continue
             resp = self._get(url)
             if resp is None:
                 continue
             row = _parse_detail(resp.text, url)
-            if row and row.get("title"):
-                rows.append(row)
-                already.add(ln_id)
+            if not row:
+                raise RuntimeError(f"no podcast in the page: {url}")
+            rows.append(row)
+            done.add(ln_id)
         return rows
 
     def fetch(self, cursor: Dict[str, Any]):
@@ -263,19 +278,19 @@ class ListenNotesPodcastsSource(PaginatedJSONSource):
             if listing_page > 1:
                 url += f"?page={listing_page}"
 
-            resp = self._get(url)
-            if resp is None:
-                next_cursor = ({"stage": "search", "listing_page": listing_page,
-                               "search_idx": 0, "search_page": 1}
-                               if self.do_search else None)
-                return [], next_cursor
-
-            pod_urls = _urls_from_listing(resp.text)
+            pod_urls = self._page_urls(url, first=listing_page == 1, listing=True)
             if not pod_urls:
                 next_cursor = ({"stage": "search", "listing_page": listing_page,
                                "search_idx": 0, "search_page": 1}
                                if self.do_search else None)
                 return [], next_cursor
+
+            digest = hashlib.sha1("\n".join(sorted(pod_urls)).encode()).hexdigest()
+            pages = cursor.get("pages", [])
+            if digest in pages:
+                raise RuntimeError(f"the listing gave an earlier page again: {url}")
+            if listing_page > _MAX_LISTING_PAGES:
+                raise RuntimeError(f"the listing has more than {_MAX_LISTING_PAGES} pages")
 
             rows = self._process_urls(pod_urls)
 
@@ -285,7 +300,7 @@ class ListenNotesPodcastsSource(PaginatedJSONSource):
                                if self.do_search else None)
             else:
                 next_cursor = {"stage": "listing", "listing_page": listing_page + 1,
-                               "search_idx": 0, "search_page": 1}
+                               "search_idx": 0, "search_page": 1, "pages": [*pages, digest]}
             return rows, next_cursor
 
         if stage == "search" and self.do_search:
@@ -297,18 +312,13 @@ class ListenNotesPodcastsSource(PaginatedJSONSource):
 
             kw = _SEARCH_SEEDS[search_idx]
             url = f"{BASE}/search/?q={kw.replace(' ', '+')}&type=podcast&page_number={search_page}"
-            resp = self._get(url)
-
             def _next_seed():
                 nxt = search_idx + 1
                 return ({"stage": "search", "listing_page": 0,
                         "search_idx": nxt, "search_page": 1}
                         if nxt < len(_SEARCH_SEEDS) else None)
 
-            if resp is None:
-                return [], _next_seed()
-
-            pod_urls = _urls_from_listing(resp.text)
+            pod_urls = self._page_urls(url, first=search_page == 1, listing=False)
             if not pod_urls:
                 return [], _next_seed()
 

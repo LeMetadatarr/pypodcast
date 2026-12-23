@@ -27,8 +27,14 @@ Run it::
 """
 from __future__ import annotations
 
+import json
+import logging
+import os
 import time
+from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
+
+import requests
 
 from harvestkit.engine import PaginatedJSONSource, register, run_cli
 
@@ -42,120 +48,121 @@ CHARTS_COUNTRIES = [
 ]
 CHARTS_SIZE = 200  # max per iTunes RSS call
 
-# iTunes podcast genre IDs (from Apple's genre taxonomy)
+# Apple's podcast genres: itunes.apple.com/WebObjects/MZStoreServices.woa/ws/genres?id=26
 ITUNES_GENRES: List[Tuple[int, str]] = [
     (26, "Podcasts"),
     (1301, "Arts"),
-    (1306, "Books"),
+    (1482, "Books"),
     (1402, "Design"),
-    (1405, "Fashion & Beauty"),
-    (1417, "Food"),
-    (1309, "Performing Arts"),
-    (1310, "Visual Arts"),
+    (1459, "Fashion & Beauty"),
+    (1306, "Food"),
+    (1405, "Performing Arts"),
+    (1406, "Visual Arts"),
     (1321, "Business"),
-    (1322, "Careers"),
-    (1323, "Entrepreneurship"),
-    (1325, "Investing"),
-    (1326, "Management"),
-    (1456, "Marketing"),
-    (1327, "Non-Profit"),
+    (1410, "Careers"),
+    (1493, "Entrepreneurship"),
+    (1412, "Investing"),
+    (1491, "Management"),
+    (1492, "Marketing"),
+    (1494, "Non-Profit"),
     (1303, "Comedy"),
-    (1424, "Comedy Interviews"),
-    (1425, "Improv"),
-    (1426, "Stand-Up"),
+    (1496, "Comedy Interviews"),
+    (1495, "Improv"),
+    (1497, "Stand-Up"),
     (1304, "Education"),
-    (1427, "Courses"),
-    (1468, "How-To"),
-    (1469, "Language Learning"),
-    (1412, "Self-Improvement"),
+    (1501, "Courses"),
+    (1499, "How To"),
+    (1498, "Language Learning"),
+    (1500, "Self-Improvement"),
     (1483, "Fiction"),
+    (1486, "Comedy Fiction"),
     (1484, "Drama"),
     (1485, "Science Fiction"),
+    (1511, "Government"),
+    (1512, "Health & Fitness"),
+    (1513, "Alternative Health"),
+    (1514, "Fitness"),
+    (1518, "Medicine"),
+    (1517, "Mental Health"),
+    (1515, "Nutrition"),
+    (1516, "Sexuality"),
+    (1487, "History"),
     (1305, "Kids & Family"),
-    (1440, "Parenting"),
-    (1441, "Pets & Animals"),
-    (1470, "Stories for Kids"),
-    (1502, "Government"),
-    (1307, "Health & Fitness"),
-    (1471, "Alternative Health"),
-    (1472, "Fitness"),
-    (1473, "Medicine"),
-    (1474, "Mental Health"),
-    (1475, "Nutrition"),
-    (1476, "Sexuality"),
-    (1308, "History"),
-    (1502, "Government"),
-    (1314, "Music"),
-    (1477, "Music Commentary"),
-    (1478, "Music History"),
-    (1479, "Music Interviews"),
-    (1315, "News"),
-    (1428, "Business News"),
-    (1480, "Daily News"),
-    (1430, "Entertainment News"),
-    (1431, "News Commentary"),
-    (1432, "Politics"),
-    (1433, "Sports News"),
-    (1434, "Tech News"),
-    (1316, "Religion & Spirituality"),
+    (1519, "Education for Kids"),
+    (1521, "Parenting"),
+    (1522, "Pets & Animals"),
+    (1520, "Stories for Kids"),
+    (1502, "Leisure"),
+    (1510, "Animation & Manga"),
+    (1503, "Automotive"),
+    (1504, "Aviation"),
+    (1506, "Crafts"),
+    (1507, "Games"),
+    (1505, "Hobbies"),
+    (1508, "Home & Garden"),
+    (1509, "Video Games"),
+    (1310, "Music"),
+    (1523, "Music Commentary"),
+    (1524, "Music History"),
+    (1525, "Music Interviews"),
+    (1489, "News"),
+    (1490, "Business News"),
+    (1526, "Daily News"),
+    (1531, "Entertainment News"),
+    (1530, "News Commentary"),
+    (1527, "Politics"),
+    (1529, "Sports News"),
+    (1528, "Tech News"),
+    (1314, "Religion & Spirituality"),
     (1438, "Buddhism"),
     (1439, "Christianity"),
-    (1440, "Hinduism"),
-    (1441, "Islam"),
-    (1442, "Judaism"),
-    (1443, "Spirituality"),
-    (1317, "Science"),
-    (1444, "Astronomy"),
-    (1446, "Earth Sciences"),
-    (1447, "Life Sciences"),
-    (1448, "Mathematics"),
-    (1449, "Natural Sciences"),
-    (1450, "Nature"),
-    (1451, "Physics"),
-    (1452, "Social Sciences"),
-    (1318, "Society & Culture"),
-    (1453, "Documentary"),
-    (1454, "Personal Journals"),
-    (1455, "Philosophy"),
-    (1320, "Sports"),
-    (1462, "Baseball"),
-    (1463, "Basketball"),
-    (1464, "Cricket"),
-    (1465, "Fantasy Sports"),
-    (1466, "Football"),
-    (1467, "Golf"),
-    (1468, "Hockey"),
-    (1469, "Rugby"),
-    (1470, "Running"),
-    (1471, "Soccer"),
-    (1472, "Swimming"),
-    (1473, "Tennis"),
-    (1474, "Volleyball"),
-    (1475, "Wilderness"),
-    (1476, "Amateur"),
-    (1319, "Technology"),
-    (1446, "Gadgets"),
-    (1448, "Tech News"),
-    (1450, "Podcasting"),
-    (1452, "Software"),
-    (1488, "True Crime"),
+    (1463, "Hinduism"),
+    (1440, "Islam"),
+    (1441, "Judaism"),
+    (1532, "Religion"),
+    (1444, "Spirituality"),
+    (1533, "Science"),
+    (1538, "Astronomy"),
+    (1539, "Chemistry"),
+    (1540, "Earth Sciences"),
+    (1541, "Life Sciences"),
+    (1536, "Mathematics"),
+    (1534, "Natural Sciences"),
+    (1537, "Nature"),
+    (1542, "Physics"),
+    (1535, "Social Sciences"),
+    (1324, "Society & Culture"),
+    (1543, "Documentary"),
+    (1302, "Personal Journals"),
+    (1443, "Philosophy"),
+    (1320, "Places & Travel"),
+    (1544, "Relationships"),
+    (1545, "Sports"),
+    (1549, "Baseball"),
+    (1548, "Basketball"),
+    (1554, "Cricket"),
+    (1560, "Fantasy Sports"),
+    (1547, "Football"),
+    (1553, "Golf"),
+    (1550, "Hockey"),
+    (1552, "Rugby"),
+    (1551, "Running"),
+    (1546, "Soccer"),
+    (1558, "Swimming"),
+    (1556, "Tennis"),
+    (1557, "Volleyball"),
+    (1559, "Wilderness"),
+    (1555, "Wrestling"),
     (1309, "TV & Film"),
-    (1486, "After Shows"),
-    (1487, "Film History"),
-    (1489, "Film Interviews"),
-    (1490, "Film Reviews"),
-    (1491, "TV Reviews"),
-    (1502, "Leisure"),
-    (1493, "Animation & Manga"),
-    (1459, "Automotive"),
-    (1460, "Aviation"),
-    (1461, "Crafts"),
-    (1494, "Games"),
-    (1495, "Hobbies"),
-    (1498, "Video Games"),
+    (1562, "After Shows"),
+    (1564, "Film History"),
+    (1565, "Film Interviews"),
+    (1563, "Film Reviews"),
+    (1561, "TV Reviews"),
+    (1318, "Technology"),
+    (1488, "True Crime"),
 ]
-_UNIQUE_GENRES: List[Tuple[int, str]] = list({gid: name for gid, name in ITUNES_GENRES}.items())
-_COMBOS: List[Tuple[int, str]] = [(0, "All")] + _UNIQUE_GENRES
+_COMBOS: List[Tuple[int, str]] = [(0, "All")] + ITUNES_GENRES
 _SEARCH_TERMS = ["", "a", "the", "podcast", "show", "talk", "radio", "daily", "weekly"]
 _BROWSE_COUNTRIES = CHARTS_COUNTRIES[:30]
 
@@ -240,6 +247,29 @@ def map_browse_row(entry: Dict[str, Any], country: str, genre_name: str) -> Opti
     }
 
 
+def _entries(data: Any) -> List[Dict[str, Any]]:
+    """The entries of a top-podcasts feed. A feed of one entry gives an object."""
+    feed = data.get("feed") if isinstance(data, dict) else None
+    if not isinstance(feed, dict):
+        raise RuntimeError("the reply is not a chart feed")
+    entries = feed.get("entry") or []
+    return [entries] if isinstance(entries, dict) else entries
+
+
+def _map_all(records: List[Dict[str, Any]], mapper, *args) -> List[Dict[str, Any]]:
+    rows = [row for row in (mapper(record, *args) for record in records) if row is not None]
+    if records and not rows:
+        raise RuntimeError("no record of the reply has an id")
+    return rows
+
+
+def _union(old: List[str], new: List[str]) -> List[str]:
+    return list(dict.fromkeys([*old, *new]))
+
+
+LOG = logging.getLogger(__name__)
+
+
 @register
 class PodcastIndexPodcastsSource(PaginatedJSONSource):
     name = "podcastindex_podcasts"
@@ -251,6 +281,7 @@ class PodcastIndexPodcastsSource(PaginatedJSONSource):
     def __init__(self, *, delay: Optional[float] = None) -> None:
         super().__init__(delay=delay)
         self.sources: List[str] = ["charts", "search", "browse"]
+        self._seen: set = set()
 
     @classmethod
     def add_cli_arguments(cls, parser) -> None:
@@ -261,6 +292,9 @@ class PodcastIndexPodcastsSource(PaginatedJSONSource):
         sources = getattr(args, "sources", None)
         if sources:
             self.sources = [s.strip() for s in sources.split(",") if s.strip()]
+            unknown = set(self.sources) - {"charts", "search", "browse"}
+            if unknown or not self.sources:
+                raise ValueError(f"--sources takes charts, search and browse, not {sources!r}")
 
     def initial_cursor(self) -> Dict[str, Any]:
         return self._start_of("charts")
@@ -271,20 +305,25 @@ class PodcastIndexPodcastsSource(PaginatedJSONSource):
         for candidate in order[idx:]:
             if candidate in self.sources:
                 if candidate == "charts":
-                    return {"stage": "charts", "cidx": 0, "gidx": 0}
-                return {"stage": candidate, "gidx": 0}
+                    return {"stage": "charts", "cidx": 0, "gidx": 0, "table": 2}
+                return {"stage": candidate, "gidx": 0, "table": 2}
         return {"stage": "done"}
 
-    def _get(self, url: str) -> Optional[Any]:
-        self.throttle.wait()
-        try:
-            resp = self.session().get(url, timeout=20)
-            if resp.status_code in (400, 404):
-                return None
-            resp.raise_for_status()
-            return resp.json()
-        except Exception:
-            return None
+    def _get(self, url: str, params: Optional[Dict[str, Any]] = None) -> Any:
+        """The JSON reply, or None for HTTP 400 or 404. Another failure raises
+        after three tries."""
+        for wait in (10, 30, None):
+            self.throttle.wait()
+            try:
+                resp = self.session().get(url, params=params, timeout=30)
+                if resp.status_code in (400, 404):
+                    return None
+                resp.raise_for_status()
+                return resp.json()
+            except (requests.RequestException, ValueError):
+                if wait is None:
+                    raise
+                time.sleep(wait)
 
     def _fetch_charts_step(self, cursor: Dict[str, Any]):
         cidx = int(cursor["cidx"])
@@ -298,85 +337,126 @@ class PodcastIndexPodcastsSource(PaginatedJSONSource):
             url = f"https://itunes.apple.com/{country}/rss/toppodcasts/limit={CHARTS_SIZE}/genre={gid}/explicit=true/json"
 
         data = self._get(url)
-        entries = ((data or {}).get("feed") or {}).get("entry") or []
-        rows = []
-        for e in entries:
-            row = map_chart_row(e, country, gname)
-            if row is not None:
-                rows.append(row)
+        if data is None and gid == 0:
+            raise RuntimeError(f"no top chart for {country!r}: {url}")
+        rows = [] if data is None else _map_all(_entries(data), map_chart_row, country, gname)
 
         next_gidx = gidx + 1
         if next_gidx < len(_COMBOS):
-            next_cursor = {"stage": "charts", "cidx": cidx, "gidx": next_gidx}
+            next_cursor = {"stage": "charts", "cidx": cidx, "gidx": next_gidx, "table": 2}
         else:
             next_cidx = cidx + 1
             if next_cidx < len(CHARTS_COUNTRIES):
-                next_cursor = {"stage": "charts", "cidx": next_cidx, "gidx": 0}
+                next_cursor = {"stage": "charts", "cidx": next_cidx, "gidx": 0, "table": 2}
             else:
                 next_cursor = self._start_of("search")
         return rows, next_cursor
 
     def _fetch_search_step(self, cursor: Dict[str, Any]):
         gidx = int(cursor["gidx"])
-        gid, gname = _UNIQUE_GENRES[gidx]
+        gid, gname = ITUNES_GENRES[gidx]
 
         rows = []
         for term in _SEARCH_TERMS:
             params = {"media": "podcast", "entity": "podcast", "genreId": gid, "limit": 200}
             if term:
                 params["term"] = term
-            self.throttle.wait()
-            try:
-                resp = self.session().get("https://itunes.apple.com/search", params=params, timeout=30)
-                if resp.status_code == 403:
-                    time.sleep(10)
-                    continue
-                resp.raise_for_status()
-                results = resp.json().get("results") or []
-            except Exception:
-                continue
-            for e in results:
-                row = map_search_row(e)
-                if row is not None:
-                    rows.append(row)
+            data = self._get("https://itunes.apple.com/search", params)
+            results = data.get("results") if isinstance(data, dict) else None
+            if not isinstance(results, list):
+                raise RuntimeError(f"no search results for genre {gid}")
+            rows += _map_all(results, map_search_row)
 
         next_gidx = gidx + 1
-        if next_gidx < len(_UNIQUE_GENRES):
-            next_cursor = {"stage": "search", "gidx": next_gidx}
+        if next_gidx < len(ITUNES_GENRES):
+            next_cursor = {"stage": "search", "gidx": next_gidx, "table": 2}
         else:
             next_cursor = self._start_of("browse")
         return rows, next_cursor
 
     def _fetch_browse_step(self, cursor: Dict[str, Any]):
         gidx = int(cursor["gidx"])
-        gid, gname = _UNIQUE_GENRES[gidx]
+        gid, gname = ITUNES_GENRES[gidx]
 
         rows = []
         for country in _BROWSE_COUNTRIES:
             url = f"https://itunes.apple.com/{country}/rss/toppodcasts/limit=200/genre={gid}/explicit=true/json"
             data = self._get(url)
-            entries = ((data or {}).get("feed") or {}).get("entry") or []
-            for e in entries:
-                row = map_browse_row(e, country, gname)
-                if row is not None:
-                    rows.append(row)
+            if data is not None:
+                rows += _map_all(_entries(data), map_browse_row, country, gname)
 
         next_gidx = gidx + 1
-        if next_gidx < len(_UNIQUE_GENRES):
-            next_cursor = {"stage": "browse", "gidx": next_gidx}
+        if next_gidx < len(ITUNES_GENRES):
+            next_cursor = {"stage": "browse", "gidx": next_gidx, "table": 2}
         else:
             next_cursor = None
         return rows, next_cursor
 
     def fetch(self, cursor: Dict[str, Any]):
         stage = cursor.get("stage", "done")
-        if stage == "charts":
-            return self._fetch_charts_step(cursor)
-        if stage == "search":
-            return self._fetch_search_step(cursor)
-        if stage == "browse":
-            return self._fetch_browse_step(cursor)
-        return [], None
+        if stage == "done":
+            return [], None
+        # an index into another genre table: start the stage again
+        if cursor.get("table") != 2:
+            cursor = self._start_of(stage)
+        step = {"charts": self._fetch_charts_step, "search": self._fetch_search_step,
+                "browse": self._fetch_browse_step}[cursor["stage"]]
+        rows, next_cursor = step(cursor)
+        self._note_repeats(rows)
+        return rows, next_cursor
+
+    def run(self, output_dir: Optional[Path] = None, *, limit: int = 0) -> int:
+        try:
+            return super().run(output_dir, limit=limit)
+        finally:
+            self._merge_repeats()
+
+    def _repeats_path(self) -> Path:
+        return self._output_dir / f"{self.name}_repeats.jsonl"
+
+    def _note_repeats(self, rows: List[Dict[str, Any]]) -> None:
+        """Save the countries and genres of the rows that the engine drops."""
+        first: set = set()
+        repeats = []
+        for row in rows:
+            if row["itunes_id"] in self._seen or row["itunes_id"] in first:
+                repeats.append({k: row[k] for k in ("itunes_id", "country_charts", "genres")})
+            first.add(row["itunes_id"])
+        if repeats:
+            self._drop_torn_line()
+            with open(self._repeats_path(), "a", encoding="utf-8") as fh:
+                fh.writelines(json.dumps(r, ensure_ascii=False) + "\n" for r in repeats)
+
+    def _drop_torn_line(self) -> None:
+        """Remove the half line that a killed run left. The checkpoint did not
+        move past its part, so the part is fetched again."""
+        repeats = self._repeats_path()
+        data = repeats.read_bytes() if repeats.exists() else b""
+        if data and not data.endswith(b"\n"):
+            LOG.warning("dropping the half-written last line of %s", repeats)
+            os.truncate(repeats, data.rfind(b"\n") + 1)
+
+    def _merge_repeats(self) -> None:
+        """Add the saved countries and genres to the rows of the dataset."""
+        repeats = self._repeats_path()
+        if not repeats.exists():
+            return
+        self._drop_torn_line()
+        more: Dict[str, List[Dict[str, Any]]] = {}
+        for line in repeats.read_text(encoding="utf-8").splitlines():
+            row = json.loads(line)
+            more.setdefault(row["itunes_id"], []).append(row)
+        dataset = self._output_dir / f"{self.name}.jsonl"
+        merged = dataset.with_suffix(".merged")
+        with open(dataset, encoding="utf-8") as src, open(merged, "w", encoding="utf-8") as out:
+            for line in src:
+                row = json.loads(line)
+                for repeat in more.get(row["itunes_id"], []):
+                    for key in ("country_charts", "genres"):
+                        row[key] = _union(row[key], repeat[key])
+                out.write(json.dumps(row, ensure_ascii=False) + "\n")
+        merged.replace(dataset)
+        repeats.unlink()
 
 
 if __name__ == "__main__":

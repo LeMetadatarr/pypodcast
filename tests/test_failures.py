@@ -189,3 +189,18 @@ def test_a_half_written_row_of_the_dataset_does_not_stop_the_merge(tmp_path):
         source(PodcastIndexPodcastsSource, feed, sources=["charts"]).run(tmp_path)
     [row] = rows(tmp_path, "podcastindex_podcasts")  # the engine cuts the half row
     assert row["country_charts"] == ["us", "gb"]
+
+
+@pytest.mark.parametrize("separator", ["\u2028", "\u0085"], ids=["U+2028", "U+0085"])
+def test_a_line_separator_inside_a_text_is_kept(tmp_path, separator):
+    row = {"itunes_id": "2", "country_charts": ["us"], "genres": []}
+    repeat = {"itunes_id": "2", "country_charts": ["gb"], "genres": [f"a{separator}b"]}
+    for name, record in (("", row), ("_repeats", repeat)):
+        (tmp_path / f"podcastindex_podcasts{name}.jsonl").write_text(
+            json.dumps(record, ensure_ascii=False) + "\n", encoding="utf-8")
+    src = source(PodcastIndexPodcastsSource, feed)
+    src._output_dir = tmp_path
+    src._merge_repeats()
+    merged = json.loads((tmp_path / "podcastindex_podcasts.jsonl").read_text(encoding="utf-8"))
+    assert merged["genres"] == [f"a{separator}b"]
+    assert merged["country_charts"] == ["us", "gb"]

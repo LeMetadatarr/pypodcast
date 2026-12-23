@@ -443,7 +443,8 @@ class PodcastIndexPodcastsSource(PaginatedJSONSource):
             return
         self._drop_torn_line()
         more: Dict[str, List[Dict[str, Any]]] = {}
-        for line in repeats.read_text(encoding="utf-8").splitlines():
+        # "\n" only: a text can hold U+2028 or U+0085
+        for line in repeats.read_text(encoding="utf-8").split("\n")[:-1]:
             row = json.loads(line)
             more.setdefault(row["itunes_id"], []).append(row)
         dataset = self._output_dir / f"{self.name}.jsonl"

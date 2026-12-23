@@ -27,9 +27,7 @@ A show that more than one list holds has one row. The countries and genres of th
 
 A request is tried three times, with waits of 10 and 30 seconds. For a chart, an answer 400 or 404 counts as an empty list, but the chart of all genres of a country must exist. For the search, it stops the run. A reply that is not a chart or not a search result also stops the run. The next run continues from the saved step.
 
-A complete harvest fetches nothing more. Use `--refresh` to collect all again: the old rows stay until the new harvest is complete.
-
-`--refresh` collects all again and replaces the dataset. When rows of the old file are not in the new one, the old file stays as `podcastindex_podcasts.jsonl.kept-1`, or the next free number, with a warning. A show can be missing because the lists of Apple change.
+Without `--refresh`, a complete harvest fetches nothing more. `--refresh` collects all again and replaces the dataset. The old rows stay until the new harvest is complete. When rows of the old file are not in the new one, the old file stays as `podcastindex_podcasts.jsonl.kept-1`, or the next free number, with a warning. A show can be missing because the lists of Apple change.
 
 ---
 [← Prev](listennotes.md) · [Home](index.md) · [Next →](dataset.md)
